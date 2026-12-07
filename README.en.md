@@ -21,7 +21,7 @@ Built for the Shahe campus electricity portal (`shgyfk.bupt.edu.cn`), which caps
 - **Cheap balance polling** — reads the cached balance every N minutes (default 60) without spending the daily read quota
 - **Threshold alerts with cooldown** — emails once when the balance drops below your threshold, then at most once per cooldown period (default 24 h)
 - **Recovery notification** — a second email when the balance climbs back above the threshold
-- **Top-up links in every email** — alerts, recovery notices and test emails include clickable payment links: the room's meter page, plus a room-picker link for a device that has not bound the room yet
+- **Top-up entry in every email** — alerts, recovery notices and test emails lead with a "view balance & top up" link to this console (room balance plus a top-up button), with the portal's meter page and room-bind page as fallbacks
 - **Failure alerts** — notifies you after 3 consecutive query or meter-read failures
 - **Web console** — live balance, remaining-days bar, balance history chart, editable settings, dorm picker
 - **Dorm picker** — drill down through campus → area → building → floor → room; the choice is saved as the default
@@ -111,6 +111,7 @@ All settings live in `config.json`, which is shared by the web console and the C
 | `web.host` | `127.0.0.1` or `0.0.0.0` | `127.0.0.1` |
 | `site.pay_url` | Payment page URL | `https://shgyfk.bupt.edu.cn/h5/meterList` |
 | `site.room_url` | Room bind page URL | `https://shgyfk.bupt.edu.cn/h5/bindroom` |
+| `site.console_url` | Console URL used as the email's main link; empty = derived from `web.host`/`web.port` | empty (auto) |
 
 ### The two intervals are not the same thing
 
@@ -143,7 +144,7 @@ In the web console each recipient gets **its own row** — filling a row automat
 ["you@qq.com", "roommate@example.com"]
 ```
 
-> The payment site is a single-page app: the room lives in the browser's `localStorage` and the page never reads URL parameters, so a link cannot carry a room ID. Each email therefore includes two links: `site.pay_url` (the room's meter page by default), which opens straight on your room in a browser where you have bound it before, and `site.room_url` (the bind page), for a device that has not. Both can be changed in `config.json`; a `{building_id}` placeholder in `site.pay_url` is replaced with the room ID, should the site ever support URL parameters.
+> The payment site is a single-page app: the room lives in the browser's `localStorage` and the page never reads URL parameters, so a link cannot carry a room ID. Emails therefore lead with a link to **this console**, which shows your room's balance and a top-up button; the console's button opens the portal, where a browser that has bound the room before lands straight on its meters, and a new device can bind once via the bind page. All three URLs are configurable in `config.json`: `site.console_url` (empty = derived from `web.host`/`web.port`; phone and computer must share the network for LAN access), `site.pay_url` and `site.room_url`. A `{building_id}` placeholder in `site.pay_url` is replaced with the room ID, should the site ever support URL parameters.
 
 > **The sender and the recipient are separate fields.** Listing an address as the sender does not send anything to it.
 

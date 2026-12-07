@@ -190,6 +190,14 @@ body {
   color: var(--card);
 }
 .btn.primary:hover:not(:disabled) { background: #2c2a22; }
+.btn.pay {
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.btn.pay:hover { background: #0f513a; }
 .btn.ghost {
   background: transparent;
   color: var(--ink-soft);

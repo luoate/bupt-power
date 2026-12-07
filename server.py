@@ -92,6 +92,8 @@ def meter_payload(m, cfg, state):
         "checkIntervalMinutes": (cfg.get("site") or {}).get("check_interval_minutes", 60),
         "lastRefreshAt": state.get("last_refresh_at"),
         "lastRefreshResult": state.get("last_refresh_result"),
+        "payUrl": core.pay_url(cfg),
+        "roomUrl": core.room_url(cfg),
         "history": core.read_history(cfg, 60),
         "scheduler": dict(sched),
     }
@@ -291,10 +293,13 @@ def api_test_email():
             tmp["smtp"]["password"] = (cfg.get("smtp") or {}).get("password", "")
         cfg = {**cfg, **tmp}
     try:
-        core.send_mail(cfg["smtp"], "【电费监控】测试邮件",
-                       f"SMTP 配置可用。\n发送时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-                       f"点击充值（已绑定过房间的设备会直接显示该房间）：{core.pay_url(cfg)}\n"
-                       f"没看到房间时，先在这里绑定：{core.room_url(cfg)}")
+        console = core.console_url(cfg)
+        body = f"SMTP 配置可用。\n发送时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+        if console:
+            body += f"\n>>> 点此查看余额并充值：{console}\n"
+        body += (f"    缴费页（绑定过房间的设备会直接显示该房间）：{core.pay_url(cfg)}\n"
+                 f"    （没看到房间？先点此绑定：{core.room_url(cfg)}）")
+        core.send_mail(cfg["smtp"], "【电费监控】测试邮件", body)
     except Exception as e:
         return jsonify(ok=False, error=smtp_error_text(e)), 502
     return jsonify(ok=True)

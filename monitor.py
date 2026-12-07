@@ -18,6 +18,7 @@ import json
 import logging
 import random
 import re
+import socket
 import shutil
 import smtplib
 import ssl
@@ -43,10 +44,11 @@ log = logging.getLogger("electricity")
 ADDRESS_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 # 充值入口。缴费网站是单页应用，房间只保存在浏览器 localStorage 里，页面不读取 URL 参数，
-# 所以无法用链接直接定位到某个房间：已在该设备绑定过房间时，meterList 会直接显示该房间；
-# 没绑定过则用下面的选择页，选一次后即可。
+# 所以邮件链接无法直接带上房间号。因此邮件主链接指向本服务的控制台（能看到房间余额），
+# 控制台里的「去充值」按钮再打开缴费页（绑定过房间的设备会直接显示该房间）。
 PAY_URL_TEMPLATE = "https://shgyfk.bupt.edu.cn/h5/meterList"
 PAY_ROOM_URL = "https://shgyfk.bupt.edu.cn/h5/bindroom"
+CONSOLE_URL_TEMPLATE = "http://{host}:{port}/"
 
 
 def load_config(path):
@@ -283,7 +285,7 @@ def parse_recipients(value):
     return out
 
 
-URL_RE = re.compile(r"https?://[^\s<>\"']+")
+URL_RE = re.compile(r"https?://[^\s<>\"'（）【】]+")
 
 
 def body_to_html(body):
@@ -341,6 +343,12 @@ def send_mail(smtp_cfg, subject, body):
 def describe(m, cfg, source="缓存"):
     label = cfg["room"]["label"]
     bal = parse_decimal(m.get("leftMoney"))
+    console = console_url(cfg)
+    tail = ""
+    if console:
+        tail = f"\n>>> 点此查看余额并充值：{console}\n"
+    tail += f"    缴费页（绑定过房间的设备会直接显示该房间）：{pay_url(cfg)}\n"
+    tail += f"    （没看到房间？先点此绑定：{room_url(cfg)}）\n"
     return (
         f"房间：{label}\n"
         f"当前余额：{bal} 元\n"
@@ -352,13 +360,12 @@ def describe(m, cfg, source="缓存"):
         f"今日剩余刷新次数：{m.get('dayDCTimes')}\n"
         f"表计状态：{m.get('onlineStatus')} {m.get('meterStatus') or ''}\n"
         f"数据更新时间：{m.get('updateDateTime')}\n"
-        f"\n>>> 点击充值：{pay_url(cfg)}\n"
-        f"    （没看到房间？先点此绑定：{room_url(cfg)}）\n"
+        f"{tail}"
     )
 
 
 def pay_url(cfg):
-    """充值链接。可用 site.pay_url 覆盖；{building_id} 会替换成房间编号，
+    """缴费页链接。可用 site.pay_url 覆盖；{building_id} 会替换成房间编号，
     仅供将来网站支持 URL 参数时使用。"""
     site = (cfg.get("site") or {})
     template = site.get("pay_url") or PAY_URL_TEMPLATE
@@ -368,6 +375,36 @@ def pay_url(cfg):
 def room_url(cfg):
     """房间绑定/选择页，设备上还没有绑定房间时使用。"""
     return (cfg.get("site") or {}).get("room_url") or PAY_ROOM_URL
+
+
+def lan_ips():
+    """列出本机局域网 IPv4，供邮件里拼接控制台地址。"""
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+        ips = sorted({i[4][0] for i in infos if not i[4][0].startswith(("127.", "169.254."))})
+        if ips:
+            return ips
+    except OSError:
+        pass
+    return []
+
+
+def console_url(cfg):
+    """控制台链接：邮件主入口，点开直接看到本房间的余额和充值按钮。
+    优先用 site.console_url，否则用本机局域网地址 + web 端口拼一个。"""
+    site = (cfg.get("site") or {})
+    explicit = site.get("console_url")
+    if explicit:
+        return explicit
+    web = (cfg.get("web") or {})
+    host = web.get("host")
+    if host and host not in ("0.0.0.0", "::", ""):
+        ips = [host]
+    else:
+        ips = lan_ips()
+    if not ips:
+        return ""
+    return CONSOLE_URL_TEMPLATE.format(host=ips[0], port=web.get("port") or 5000)
 
 
 def load_state(path):
@@ -556,10 +593,13 @@ def main():
     setup_logging(cfg)
 
     if args.test_email:
-        send_mail(cfg["smtp"], "【电费监控】测试邮件",
-                  f"SMTP 配置可用，监控脚本已就绪。\n\n"
-                  f"点击充值（已绑定过房间的设备会直接显示该房间）：{pay_url(cfg)}\n"
-                  f"没看到房间时，先在这里绑定：{room_url(cfg)}")
+        console = console_url(cfg)
+        head = f"SMTP 配置可用，监控脚本已就绪。\n"
+        if console:
+            head += f"\n>>> 点此查看余额并充值：{console}\n"
+        head += (f"    缴费页（绑定过房间的设备会直接显示该房间）：{pay_url(cfg)}\n"
+                 f"    （没看到房间？先点此绑定：{room_url(cfg)}）")
+        send_mail(cfg["smtp"], "【电费监控】测试邮件", head)
         log.info("测试邮件已发送")
         return 0
 

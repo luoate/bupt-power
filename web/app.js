@@ -44,6 +44,14 @@
     var low = isFinite(threshold) && isFinite(balance) && balance < threshold;
     var shortRunway = isFinite(days) && days < 3;
 
+    var payBtn = $("btnPay");
+    if (data.payUrl) {
+      payBtn.href = data.payUrl;
+      payBtn.hidden = false;
+    } else {
+      payBtn.hidden = true;
+    }
+
     $("balanceNum").textContent = fmt(data.balance);
     $("readout").className = "readout" + (low ? " is-low" : shortRunway ? " is-warn" : "");
 
