@@ -13,6 +13,7 @@
 import argparse
 import csv
 import hashlib
+import html
 import json
 import logging
 import random
@@ -40,6 +41,12 @@ UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
 log = logging.getLogger("electricity")
 
 ADDRESS_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+# 充值入口。缴费网站是单页应用，房间只保存在浏览器 localStorage 里，页面不读取 URL 参数，
+# 所以无法用链接直接定位到某个房间：已在该设备绑定过房间时，meterList 会直接显示该房间；
+# 没绑定过则用下面的选择页，选一次后即可。
+PAY_URL_TEMPLATE = "https://shgyfk.bupt.edu.cn/h5/meterList"
+PAY_ROOM_URL = "https://shgyfk.bupt.edu.cn/h5/bindroom"
 
 
 def load_config(path):
@@ -276,6 +283,30 @@ def parse_recipients(value):
     return out
 
 
+URL_RE = re.compile(r"https?://[^\s<>\"']+")
+
+
+def body_to_html(body):
+    """把纯文本正文转成 HTML，网址变成可点击链接（邮件里点充值链接可直接打开）。"""
+    lines = []
+    for line in body.splitlines():
+        parts = []
+        pos = 0
+        for m in URL_RE.finditer(line):
+            parts.append(html.escape(line[pos:m.start()]))
+            url = m.group(0)
+            parts.append(f'<a href="{html.escape(url, quote=True)}" '
+                         f'style="color:#14664a">{html.escape(url)}</a>')
+            pos = m.end()
+        parts.append(html.escape(line[pos:]))
+        lines.append("".join(parts).replace("  ", "&nbsp;&nbsp;") or "&nbsp;")
+    return (
+        '<div style="font-family:-apple-system,Segoe UI,Microsoft YaHei,sans-serif;'
+        'font-size:14px;line-height:1.65;color:#171610">'
+        + "<br>".join(lines) + "</div>"
+    )
+
+
 def send_mail(smtp_cfg, subject, body):
     sender = (smtp_cfg.get("sender") or smtp_cfg.get("username") or "").strip()
     recipients = parse_recipients(smtp_cfg.get("recipients"))
@@ -293,6 +324,7 @@ def send_mail(smtp_cfg, subject, body):
     msg["From"] = sender
     msg["To"] = ", ".join(recipients)
     msg.set_content(body)
+    msg.add_alternative(body_to_html(body), subtype="html")
 
     if smtp_cfg.get("ssl", True):
         ctx = ssl.create_default_context()
@@ -306,7 +338,8 @@ def send_mail(smtp_cfg, subject, body):
             s.send_message(msg)
 
 
-def describe(m, label, source="缓存"):
+def describe(m, cfg, source="缓存"):
+    label = cfg["room"]["label"]
     bal = parse_decimal(m.get("leftMoney"))
     return (
         f"房间：{label}\n"
@@ -319,8 +352,22 @@ def describe(m, label, source="缓存"):
         f"今日剩余刷新次数：{m.get('dayDCTimes')}\n"
         f"表计状态：{m.get('onlineStatus')} {m.get('meterStatus') or ''}\n"
         f"数据更新时间：{m.get('updateDateTime')}\n"
-        f"充值入口：https://shgyfk.bupt.edu.cn/h5/bindroom\n"
+        f"\n>>> 点击充值：{pay_url(cfg)}\n"
+        f"    （没看到房间？先点此绑定：{room_url(cfg)}）\n"
     )
+
+
+def pay_url(cfg):
+    """充值链接。可用 site.pay_url 覆盖；{building_id} 会替换成房间编号，
+    仅供将来网站支持 URL 参数时使用。"""
+    site = (cfg.get("site") or {})
+    template = site.get("pay_url") or PAY_URL_TEMPLATE
+    return template.format(building_id=(cfg.get("room") or {}).get("building_id") or "")
+
+
+def room_url(cfg):
+    """房间绑定/选择页，设备上还没有绑定房间时使用。"""
+    return (cfg.get("site") or {}).get("room_url") or PAY_ROOM_URL
 
 
 def load_state(path):
@@ -383,12 +430,12 @@ def notify(cfg, m, state, today, source="缓存"):
 
     if below and alert_ready(cfg, state):
         send_mail(cfg["smtp"], f"【电费预警】{label} 余额仅 {balance} 元",
-                  f"宿舍电费已低于 {threshold} 元，请及时充值，避免停电。\n\n{describe(m, label, source)}")
+                  f"宿舍电费已低于 {threshold} 元，请及时充值，避免停电。\n\n{describe(m, cfg, source)}")
         state["last_alert_at"] = now_str
         kind = "alert"
     elif not below and state.get("alerting"):
         send_mail(cfg["smtp"], f"【电费恢复】{label} 余额已回到 {balance} 元",
-                  f"余额已高于 {threshold} 元，预警解除。\n\n{describe(m, label, source)}")
+                  f"余额已高于 {threshold} 元，预警解除。\n\n{describe(m, cfg, source)}")
         state["last_alert_at"] = None
         kind = "recovery"
 
@@ -476,7 +523,7 @@ def run_cycle(cfg, state, mode="auto"):
             send_mail(cfg["smtp"], "【电费监控】强制抄表连续失败",
                       f"已连续 {state['refresh_fail_count']} 次强制抄表失败，当前显示的是缓存数据，"
                       f"可能已经不准。\n最后一次错误：{state.get('last_refresh_result')}\n\n"
-                      + describe(m, cfg["room"]["label"], source))
+                      + describe(m, cfg, source))
             state["last_refresh_alert_date"] = today
         except Exception as e:
             log.error("抄表失败通知发送失败: %s", e)
@@ -509,7 +556,10 @@ def main():
     setup_logging(cfg)
 
     if args.test_email:
-        send_mail(cfg["smtp"], "【电费监控】测试邮件", "SMTP 配置可用，监控脚本已就绪。")
+        send_mail(cfg["smtp"], "【电费监控】测试邮件",
+                  f"SMTP 配置可用，监控脚本已就绪。\n\n"
+                  f"点击充值（已绑定过房间的设备会直接显示该房间）：{pay_url(cfg)}\n"
+                  f"没看到房间时，先在这里绑定：{room_url(cfg)}")
         log.info("测试邮件已发送")
         return 0
 
@@ -533,7 +583,7 @@ def main():
     if res["meter"] is None:
         return 1
     if sys.stdout is not None:
-        print(describe(res["meter"], cfg["room"]["label"], res["source"] or "缓存"))
+        print(describe(res["meter"], cfg, res["source"] or "缓存"))
     return 1 if res["status"] == "mail_error" else 0
 
 

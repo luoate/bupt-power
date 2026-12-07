@@ -34,6 +34,8 @@
     "base_url": "https://shgyfk.bupt.edu.cn/APIXCX",
     "user": "szbdyb",
     "key": "4arcOUm6Wau+VuBX8g+IPg==",
-    "check_interval_minutes": 60.0
+    "check_interval_minutes": 60.0,
+    "pay_url": "https://shgyfk.bupt.edu.cn/h5/meterList",
+    "room_url": "https://shgyfk.bupt.edu.cn/h5/bindroom"
   }
 }

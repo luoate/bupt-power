@@ -292,7 +292,9 @@ def api_test_email():
         cfg = {**cfg, **tmp}
     try:
         core.send_mail(cfg["smtp"], "【电费监控】测试邮件",
-                       f"SMTP 配置可用。\n发送时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+                       f"SMTP 配置可用。\n发送时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+                       f"点击充值（已绑定过房间的设备会直接显示该房间）：{core.pay_url(cfg)}\n"
+                       f"没看到房间时，先在这里绑定：{core.room_url(cfg)}")
     except Exception as e:
         return jsonify(ok=False, error=smtp_error_text(e)), 502
     return jsonify(ok=True)

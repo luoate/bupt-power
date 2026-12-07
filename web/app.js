@@ -268,7 +268,56 @@
       });
   }
 
-  /* ---------- 配置 ---------- */
+  /* ---------- 收件人编辑 ---------- */
+
+  function addRecipRow(value) {
+    var list = $("recipList");
+    var row = document.createElement("div");
+    row.className = "recip";
+    var input = document.createElement("input");
+    input.type = "email";
+    input.placeholder = "邮箱地址";
+    input.value = value || "";
+    input.addEventListener("input", recipsChanged);
+    var remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "recip-remove";
+    remove.textContent = "×";
+    remove.title = "删除该邮箱";
+    remove.addEventListener("click", function () {
+      row.remove();
+      recipsChanged();
+    });
+    row.appendChild(input);
+    row.appendChild(remove);
+    list.appendChild(row);
+  }
+
+  function recipsChanged() {
+    // 保证列表末尾始终有一个空行可填写
+    var rows = document.querySelectorAll("#recipList .recip");
+    if (!rows.length) {
+      addRecipRow("");
+      return;
+    }
+    if (rows[rows.length - 1].querySelector("input").value.trim() !== "") {
+      addRecipRow("");
+    }
+  }
+
+  function collectRecips() {
+    var out = [];
+    var empty = [];
+    document.querySelectorAll("#recipList .recip").forEach(function (row) {
+      var v = row.querySelector("input").value.trim();
+      if (v) out.push(v);
+      else empty.push(row);
+    });
+    // 收集时把多余的空行清掉
+    empty.forEach(function (row) { row.remove(); });
+    if (!document.querySelectorAll("#recipList .recip").length) addRecipRow("");
+    return out;
+  }
 
   function loadConfig() {
     return api("/api/config").then(function (c) {
@@ -284,7 +333,10 @@
       $("smtpHost").value = s.host || "";
       $("smtpPort").value = s.port || 465;
       $("smtpUser").value = s.username || "";
-      $("recipients").value = (s.recipients || []).join(", ");
+      // 一行一个邮箱，重建收件人列表
+      $("recipList").textContent = "";
+      (s.recipients && s.recipients.length ? s.recipients : [""]).forEach(addRecipRow);
+      recipsChanged();  // 末尾补一个空行，方便继续添加
       $("smtpPass").value = "";
       $("passState").textContent = s.has_password
         ? "已保存授权码，留空表示不修改。"
@@ -308,7 +360,7 @@
         username: $("smtpUser").value.trim(),
         sender: $("smtpUser").value.trim(),
         password: $("smtpPass").value,
-        recipients: $("recipients").value
+        recipients: collectRecips()
       }
     };
     return payload;
@@ -339,6 +391,19 @@
     if (!isFinite(cooldown) || cooldown < 1 || cooldown > 720) {
       toast("邮件冷却需在 1 到 720 小时之间", true);
       $("cooldown").focus();
+      return;
+    }
+
+    var recips = collectRecips();
+    if (!recips.length) {
+      toast("请至少填写一个收件邮箱", true);
+      return;
+    }
+    var bad = recips.filter(function (v) {
+      return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+    });
+    if (bad.length) {
+      toast("邮箱格式不正确：" + bad.join("、"), true);
       return;
     }
 
@@ -502,7 +567,13 @@
   $("btnUseRoom").addEventListener("click", useRoom);
   $("cfgForm").addEventListener("submit", saveConfig);
   $("btnTest").addEventListener("click", testEmail);
+  $("btnAddRecip").addEventListener("click", function () {
+    recipsChanged();
+    var inputs = document.querySelectorAll("#recipList .recip input");
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  });
 
+  recipsChanged();
   loadStatus();
   loadConfig();
 })();

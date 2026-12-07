@@ -324,6 +324,57 @@ td {
 tr:last-child td { border-bottom: 0; }
 td:nth-child(4) { font-family: var(--sans); }
 
+/* 收件人列表 */
+.recips {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.recip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.recip input {
+  font: inherit;
+  font-size: 14px;
+  font-family: var(--mono);
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 0;
+  transition: border-color 0.15s;
+}
+.recip input:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+.recip input::placeholder { color: #9d968a; font-family: var(--sans); }
+.recip-remove {
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.recip-remove:hover {
+  color: var(--crit);
+  border-color: var(--crit);
+}
+
 /* 表单 */
 .field { margin-bottom: 20px; }
 .field > label:not(.switch) {
